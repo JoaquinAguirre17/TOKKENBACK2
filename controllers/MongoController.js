@@ -3425,7 +3425,10 @@ export const obtenerVentasPorMes = async (req, res) => {
   try {
     let { mes, anio } = req.query;
 
-    // 🔴 VALIDACIÓN
+    // =========================
+    // VALIDACIÓN
+    // =========================
+
     if (!mes || !anio) {
       return res.status(400).json({
         error: "Falta mes o año"
@@ -3447,7 +3450,10 @@ export const obtenerVentasPorMes = async (req, res) => {
       });
     }
 
-    // 🟡 RANGO DE FECHAS
+    // =========================
+    // RANGO DE FECHAS
+    // =========================
+
     const inicio = dayjs(new Date(anio, mes - 1, 1))
       .startOf("month")
       .toDate();
@@ -3456,30 +3462,38 @@ export const obtenerVentasPorMes = async (req, res) => {
       .endOf("month")
       .toDate();
 
-    /* =========================
-       VENTAS
-    ========================= */
+    // =========================
+    // VENTAS
+    // =========================
 
     const orders = await Order.find({
       "payment.status": "approved",
-      createdAt: { $gte: inicio, $lte: fin }
+      createdAt: {
+        $gte: inicio,
+        $lte: fin
+      }
     })
       .lean()
-      .select("items totals payment createdAt createdBy");
+      .select(
+        "items totals payment createdAt createdBy"
+      );
 
-    /* =========================
-       INGRESOS
-    ========================= */
+    // =========================
+    // INGRESOS
+    // =========================
 
     const ingresosDB = await Ingreso.find({
-      createdAt: { $gte: inicio, $lte: fin }
+      createdAt: {
+        $gte: inicio,
+        $lte: fin
+      }
     })
       .lean()
       .select("total createdAt");
 
-    /* =========================
-       INIT ESTADÍSTICAS
-    ========================= */
+    // =========================
+    // ESTADÍSTICAS
+    // =========================
 
     const ventas = [];
     const productos = {};
@@ -3490,62 +3504,114 @@ export const obtenerVentasPorMes = async (req, res) => {
 
     let totalVentas = 0;
 
-    /* =========================
-       PROCESAR VENTAS
-    ========================= */
+    // =========================
+    // PROCESAR VENTAS
+    // =========================
 
     orders.forEach((o) => {
       const fecha = dayjs(o.createdAt);
+
       const dia = fecha.format("YYYY-MM-DD");
       const hora = fecha.format("HH");
 
-      const vendedor = o?.createdBy || "No especificado";
-      const medioPago = o?.payment?.method || "No especificado";
+      const vendedor =
+        o?.createdBy || "No especificado";
+
+      const medioPago =
+        o?.payment?.method || "No especificado";
+
+      // =========================
+      // MONTO DE LA VENTA
+      // =========================
 
       const montoVenta = Math.round(
         Number(o?.totals?.grand || 0)
       );
-      const descuento = Number(o?.totals?.discountPercentage || 0);
 
-      // 🧾 PRODUCTOS EN UNA SOLA VENTA
+      const descuento = Number(
+        o?.totals?.discountPercentage || 0
+      );
+
+      // =========================
+      // PRODUCTOS DE LA VENTA
+      // =========================
+
       const nombresProductos = (o.items || [])
         .map((item) => {
           const qty = Number(item.qty || 1);
-          return qty > 1 ? `${item.title} x${qty}` : item.title;
+
+          return qty > 1
+            ? `${item.title} x${qty}`
+            : item.title;
         })
         .join(" + ");
+
+      // =========================
+      // GUARDAR VENTA
+      // =========================
 
       ventas.push({
         id: String(o._id),
         producto: nombresProductos,
         vendedor,
         medioPago,
-        monto,
+        monto: montoVenta,
         descuento,
         fecha: fecha.format("YYYY-MM-DD"),
         hora: fecha.format("HH:mm")
       });
 
-      // 📊 TOTALES GENERALES
-      totalVentas += monto;
+      // =========================
+      // TOTAL GENERAL
+      // =========================
+
+      totalVentas += montoVenta;
+
+      // =========================
+      // TOTAL POR VENDEDOR
+      // =========================
 
       porVendedor[vendedor] =
-        (porVendedor[vendedor] || 0) + monto;
+        (porVendedor[vendedor] || 0) +
+        montoVenta;
+
+      // =========================
+      // TOTAL POR MEDIO DE PAGO
+      // =========================
 
       porMedioPago[medioPago] =
-        (porMedioPago[medioPago] || 0) + monto;
+        (porMedioPago[medioPago] || 0) +
+        montoVenta;
+
+      // =========================
+      // TOTAL POR HORA
+      // =========================
 
       porHora[hora] =
-        (porHora[hora] || 0) + monto;
+        (porHora[hora] || 0) +
+        montoVenta;
+
+      // =========================
+      // TOTAL POR DÍA
+      // =========================
 
       porDia[dia] =
-        (porDia[dia] || 0) + monto;
+        (porDia[dia] || 0) +
+        montoVenta;
 
-      // 📦 PRODUCTOS AGRUPADOS
+      // =========================
+      // PRODUCTOS AGRUPADOS
+      // =========================
+
       (o.items || []).forEach((item) => {
-        const nombre = item.title || "Producto";
-        const cantidad = Number(item.qty || 1);
-        const subtotal = Number(item.subtotal || 0);
+        const nombre =
+          item.title || "Producto";
+
+        const cantidad =
+          Number(item.qty || 1);
+
+        const subtotal =
+          Number(item.subtotal || 0);
 
         if (!productos[nombre]) {
           productos[nombre] = {
@@ -3555,47 +3621,64 @@ export const obtenerVentasPorMes = async (req, res) => {
         }
 
         productos[nombre].cantidad += cantidad;
+
         productos[nombre].total += subtotal;
       });
     });
 
-    /* =========================
-       INGRESOS
-    ========================= */
+    // =========================
+    // INGRESOS
+    // =========================
 
     const totalIngresos = ingresosDB.reduce(
-      (acc, i) => acc + (i.total || 0),
+      (acc, i) =>
+        acc + Number(i.total || 0),
       0
     );
 
     const ingresos = ingresosDB.map((i) => ({
-      fecha: dayjs(i.createdAt).format("YYYY-MM-DD"),
-      total: i.total || 0
+      fecha: dayjs(i.createdAt).format(
+        "YYYY-MM-DD"
+      ),
+      total: Number(i.total || 0)
     }));
 
-    /* =========================
-       RESPUESTA FINAL (SAFE CONTRACT)
-    ========================= */
+    // =========================
+    // RESPUESTA FINAL
+    // =========================
 
     return res.json({
       ventas,
+
       productos,
+
       ingresos,
 
       porVendedor,
+
       porMedioPago,
+
       porHora,
+
       porDia,
 
       resumen: {
         total: totalVentas,
+
         ingresos: totalIngresos,
-        balance: totalVentas - totalIngresos,
+
+        balance:
+          totalVentas - totalIngresos,
+
         cantidadVentas: orders.length
       }
     });
+
   } catch (error) {
-    console.error("❌ Error ventas por mes:", error);
+    console.error(
+      "❌ Error ventas por mes:",
+      error
+    );
 
     return res.status(500).json({
       error: "Error al obtener ventas por mes",
