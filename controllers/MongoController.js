@@ -1,3 +1,4 @@
+import "dotenv/config";
 import dayjs from "dayjs";
 import ExcelJS from "exceljs";
 import mongoose from "mongoose";
@@ -35,8 +36,7 @@ import UserSession
 import "../Models/CashClosure.js";
 
 const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  "tokken_secret";
+  process.env.JWT_SECRET;
 
 
 dayjs.extend(utc);
@@ -429,14 +429,21 @@ export const getProductImage = async (req, res) => {
 
     }
 
+    const allowedTypes = new Set([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
+    const contentType =
+      allowedTypes.has(img.contentType)
+        ? img.contentType
+        : "image/jpeg";
 
-
-    res.set(
-      "Content-Type",
-      img.contentType || "image/jpeg"
-    );
-
-
+    res.set({
+      "Content-Type": contentType,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "public, max-age=86400",
+    });
 
     return res.send(img.data);
 
@@ -1666,13 +1673,21 @@ export const getVariantImage = async (req, res) => {
       variant.image.source === "mongo" &&
       variant.image.data
     ) {
+      const allowedTypes = new Set([
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+      ]);
+      const contentType =
+        allowedTypes.has(variant.image.contentType)
+          ? variant.image.contentType
+          : "image/jpeg";
 
-      res.set(
-        "Content-Type",
-
-        variant.image.contentType ||
-        "image/jpeg"
-      );
+      res.set({
+        "Content-Type": contentType,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=86400",
+      });
 
       return res.send(
         variant.image.data
@@ -1760,13 +1775,6 @@ export const createOrder = async (req, res) => {
       sessionId,
       descuentoPorcentaje = 0
     } = req.body;
-
-    console.log("========== VENTA ==========");
-    console.log(
-      "VENTA RECIBIDA:",
-      JSON.stringify(req.body, null, 2)
-    );
-
 
     /* =========================
        VALIDAR PRODUCTOS
@@ -1947,12 +1955,20 @@ export const createOrder = async (req, res) => {
 
       const price =
         Number(
-          p.precio ??
           db?.pricing?.sale ??
           db?.pricing?.list ??
           variante?.price ??
           0
         );
+
+      if (
+        !Number.isFinite(price) ||
+        price < 0
+      ) {
+        throw new Error(
+          `Precio inválido en base de datos para ${db.title}`
+        );
+      }
 
 
       /* =========================
@@ -2014,6 +2030,18 @@ export const createOrder = async (req, res) => {
       Number(
         descuentoPorcentaje
       );
+
+    if (
+      !Number.isFinite(porcentajeDescuento) ||
+      porcentajeDescuento < 0 ||
+      porcentajeDescuento > 100
+    ) {
+      await session.abortTransaction();
+
+      return res.status(400).json({
+        message: "Porcentaje de descuento inválido",
+      });
+    }
 
 
     const subtotal =
@@ -2124,6 +2152,26 @@ export const createOrder = async (req, res) => {
        PAGOS
     ===================================================== */
 
+    const metodosPermitidos =
+      new Set([
+        "Efectivo",
+        "Débito",
+        "Crédito",
+        "Transferencia",
+        "Mercado Pago",
+      ]);
+
+    if (
+      metodoPago !== "Combinado" &&
+      !metodosPermitidos.has(metodoPago)
+    ) {
+      await session.abortTransaction();
+
+      return res.status(400).json({
+        message: "Medio de pago inválido",
+      });
+    }
+
     let pagosNormalizados = [];
 
 
@@ -2213,6 +2261,20 @@ export const createOrder = async (req, res) => {
 
         });
 
+      }
+
+      const metodoCombinadoInvalido =
+        pagosNormalizados.some(
+          pago =>
+            !metodosPermitidos.has(pago.method)
+        );
+
+      if (metodoCombinadoInvalido) {
+        await session.abortTransaction();
+
+        return res.status(400).json({
+          message: "Medio de pago combinado inválido",
+        });
       }
 
 
@@ -4340,6 +4402,12 @@ export const login = async (req, res) => {
 
     }
 
+    if (user.activo === false) {
+      return res.status(403).json({
+        error: "Usuario deshabilitado",
+      });
+    }
+
     /* =========================
        VALIDAR CONTRASEÑA
     ========================= */
@@ -4396,6 +4464,12 @@ export const login = async (req, res) => {
     /* =========================
        GENERAR TOKEN JWT
     ========================= */
+    if (!JWT_SECRET) {
+      return res.status(500).json({
+        error: "Configuración de seguridad incompleta",
+      });
+    }
+
     const token = jwt.sign(
       {
         id: user._id,
@@ -4588,12 +4662,6 @@ export const getCashClosureModal = async (req, res) => {
 
     }).lean();
 
-    console.log("=================================");
-    console.log("💰 CIERRE DE CAJA MODAL");
-    console.log("📅 FECHA:", fecha);
-    console.log("🧾 ÓRDENES:", orders.length);
-    console.log("🆔 SESSION:", sessionId);
-    console.log("=================================");
 
     /* =========================
        ACUMULADORES
@@ -4910,13 +4978,7 @@ export const logout = async (req, res) => {
 
   try {
 
-    console.log("=================================");
-    console.log("🚪 LOGOUT EJECUTADO");
-    console.log("BODY:", req.body);
-
     const { sessionId } = req.body;
-
-    console.log("🆔 SESSION ID:", sessionId);
 
     /* =========================
        1. BUSCAR SESIÓN
@@ -5458,15 +5520,63 @@ export const getPersonalReport = async (
 
 export const mercadoPagoWebhook = async (req, res) => {
 
-  console.log("====================================");
-  console.log("🔔 WEBHOOK MERCADO PAGO");
-  console.log("BODY:");
-  console.log(req.body);
-  console.log("QUERY:");
-  console.log(req.query);
-  console.log("====================================");
-
   try {
+    const webhookSecret =
+      process.env.MP_WEBHOOK_SECRET;
+
+    if (!webhookSecret) {
+      console.error("MP_WEBHOOK_SECRET no está configurada");
+      return res.sendStatus(503);
+    }
+
+    const signature =
+      req.headers["x-signature"];
+    const requestId =
+      req.headers["x-request-id"];
+
+    if (
+      typeof signature !== "string" ||
+      typeof requestId !== "string"
+    ) {
+      return res.sendStatus(401);
+    }
+
+    const parts =
+      Object.fromEntries(
+        signature
+          .split(",")
+          .map((part) => part.trim().split("="))
+      );
+    const timestamp = parts.ts;
+    const receivedSignature = parts.v1;
+    const signaturePaymentId =
+      req.body?.data?.id ||
+      req.query?.id ||
+      req.query?.["data.id"];
+
+    if (!timestamp || !receivedSignature || !signaturePaymentId) {
+      return res.sendStatus(401);
+    }
+
+    const manifest =
+      `id:${signaturePaymentId};request-id:${requestId};ts:${timestamp};`;
+    const expectedSignature =
+      crypto
+        .createHmac("sha256", webhookSecret)
+        .update(manifest)
+        .digest("hex");
+
+    const receivedBuffer =
+      Buffer.from(receivedSignature, "utf8");
+    const expectedBuffer =
+      Buffer.from(expectedSignature, "utf8");
+
+    if (
+      receivedBuffer.length !== expectedBuffer.length ||
+      !crypto.timingSafeEqual(receivedBuffer, expectedBuffer)
+    ) {
+      return res.sendStatus(401);
+    }
 
     /* =====================================================
        OBTENER TIPO DE EVENTO
@@ -5969,26 +6079,12 @@ export const mercadoPagoWebhook = async (req, res) => {
 
 
           } catch (stockError) {
-
-            console.error(
-              "===================================="
-            );
-
-            console.error(
-              "❌ ERROR DESCONTANDO STOCK"
-            );
-
-            console.error(
-              stockError
-            );
-
-            console.error(
-              "===================================="
-            );
-
-
             webOrder.stockDiscounted =
               false;
+            webOrder.status =
+              "paid_stock_pending";
+            webOrder.stockError =
+              String(stockError.message || "Error descontando stock").slice(0, 500);
 
           }
 
@@ -6001,8 +6097,12 @@ export const mercadoPagoWebhook = async (req, res) => {
          ACTUALIZAR ORDEN
       ================================================= */
 
-      webOrder.status =
-        "paid";
+      if (
+        webOrder.status !== "paid_stock_pending"
+      ) {
+        webOrder.status =
+          "paid";
+      }
 
       webOrder.paidAt =
         new Date();
@@ -6208,16 +6308,6 @@ export const createWebOrderMP = async (req, res) => {
         .trim()
         .toLowerCase();
 
-    console.log(
-      "🚚 DELIVERY RECIBIDO:",
-      delivery
-    );
-
-    console.log(
-      "🚚 TIPO ENTREGA:",
-      deliveryType
-    );
-
     if (
       deliveryType !== "pickup" &&
       deliveryType !== "delivery"
@@ -6378,11 +6468,6 @@ export const createWebOrderMP = async (req, res) => {
             "Producto no encontrado.",
         });
       }
-
-      console.log(
-        "📦 PRODUCTO:",
-        product.title
-      );
 
       // =================================================
       // CANTIDAD
@@ -6596,23 +6681,6 @@ export const createWebOrderMP = async (req, res) => {
             product.variants?.[0]?.stock ||
             0
           );
-
-      console.log(
-        "🎨 VARIANTE:",
-        variant
-          ? {
-            id: variant._id,
-            sku: variant.sku,
-            options: variant.options,
-            stock: variant.stock,
-          }
-          : "SIN VARIANTE"
-      );
-
-      console.log(
-        "📦 STOCK:",
-        stock
-      );
 
       if (stock < quantity) {
 

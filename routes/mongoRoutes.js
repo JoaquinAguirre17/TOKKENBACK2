@@ -2,11 +2,57 @@
 
 import express from "express";
 import multer from "multer";
+import { authMiddleware } from "../middlewares/authMiddleware.js";
+import { allowRoles } from "../middlewares/roleMiddleware.js";
 
 const storage = multer.memoryStorage();
 
-const upload = multer({
+const imageUpload = multer({
   storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+    files: 20,
+  },
+  fileFilter: (_req, file, callback) => {
+    const allowedTypes = new Set([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
+
+    if (!allowedTypes.has(file.mimetype)) {
+      return callback(
+        new Error("Solo se permiten JPG, PNG o WebP")
+      );
+    }
+
+    callback(null, true);
+  },
+});
+
+const excelUpload = multer({
+  storage,
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+  },
+  fileFilter: (_req, file, callback) => {
+    const allowedTypes = new Set([
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+    ]);
+    const allowedExtensions = /\.(xlsx|xls)$/i;
+
+    if (
+      !allowedTypes.has(file.mimetype) &&
+      !allowedExtensions.test(file.originalname)
+    ) {
+      return callback(
+        new Error("Solo se permiten archivos XLS o XLSX")
+      );
+    }
+
+    callback(null, true);
+  },
 });
 
 import {
@@ -105,6 +151,7 @@ router.post(
 
 router.post(
   "/auth/logout",
+  authMiddleware,
   logout
 );
 
@@ -130,6 +177,8 @@ router.get(
 
 router.get(
   "/products/export-excel",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   exportarProductosExcel
 );
 
@@ -150,18 +199,24 @@ router.get(
 
 router.post(
   "/products",
-  upload.array("images"),
+  authMiddleware,
+  allowRoles("owner", "admin"),
+  imageUpload.array("images"),
   createProduct
 );
 
 router.put(
   "/products/:id",
-  upload.array("images"),
+  authMiddleware,
+  allowRoles("owner", "admin"),
+  imageUpload.array("images"),
   updateProduct
 );
 
 router.delete(
   "/products/:id",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   deleteProduct
 );
 /* =====================================================
@@ -220,11 +275,15 @@ router.get(
 
 router.post(
   "/orders/confirm",
+  authMiddleware,
+  allowRoles("owner", "admin", "vendedor"),
   confirmOrder
 );
 
 router.post(
   "/orders",
+  authMiddleware,
+  allowRoles("owner", "admin", "vendedor"),
   createOrder
 );
 
@@ -235,21 +294,29 @@ router.post(
 
 router.get(
   "/orders/cierre-caja",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   obtenerVentasCierreCaja
 );
 
 router.post(
   "/orders/export-excel",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   exportarVentasExcel
 );
 
 router.get(
   "/orders/cierre-mes",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   obtenerVentasPorMes
 );
 
 router.post(
   "/ingresos",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   crearIngreso
 );
 
@@ -260,11 +327,15 @@ router.post(
 
 router.get(
   "/orders/cash-closure",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   getCashClosureModal
 );
 
 router.post(
   "/cash-closure",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   createCashClosure
 );
 
@@ -275,21 +346,29 @@ router.post(
 
 router.get(
   "/orders/:id/pdf",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   downloadOrderPDF
 );
 
 router.get(
   "/orders/:id",
+  authMiddleware,
+  allowRoles("owner", "admin", "vendedor"),
   getOrderById
 );
 
 router.delete(
   "/orders/:id",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   deleteOrder
 );
 
 router.get(
   "/orders",
+  authMiddleware,
+  allowRoles("owner", "admin", "vendedor"),
   listOrders
 );
 
@@ -300,7 +379,9 @@ router.get(
 
 router.post(
   "/products/import-excel",
-  upload.single("archivo"),
+  authMiddleware,
+  allowRoles("owner", "admin"),
+  excelUpload.single("archivo"),
   importarExcel
 );
 
@@ -311,16 +392,22 @@ router.post(
 
 router.post(
   "/personal/cerrar-abandonadas",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   cerrarSesionesAbandonadas
 );
 
 router.get(
   "/personal/report",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   getPersonalReport
 );
 
 router.get(
   "/personal/detail/:username",
+  authMiddleware,
+  allowRoles("owner", "admin"),
   getPersonalDetail
 );
 

@@ -1,8 +1,7 @@
+import "dotenv/config";
 import jwt from "jsonwebtoken";
 
-const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  "tokken_secret";
+const JWT_SECRET = process.env.JWT_SECRET;
 
 export const authMiddleware = (
   req,
@@ -11,6 +10,12 @@ export const authMiddleware = (
 ) => {
 
   try {
+
+    if (!JWT_SECRET) {
+      return res.status(500).json({
+        error: "Configuracion de seguridad incompleta",
+      });
+    }
 
     const authHeader =
       req.headers.authorization;

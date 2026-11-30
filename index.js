@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import dotenv from "dotenv";
 import cors from "cors";
 import bcrypt from "bcryptjs";
+import multer from "multer";
 
 import mongoRoutes from "./routes/mongoRoutes.js";
 import User from "./Models/User.js";
@@ -14,122 +15,34 @@ dotenv.config();
 const app = express();
 
 /* ----------------------------------------------------
-   SEED USUARIOS
----------------------------------------------------- */
-
-/*const updatePasswords = async () => {
-
-  try {
-
-    const users = [
-
-      {
-        username: "andrea",
-        password: "bautiguille2026",
-      },
-
-      {
-        username: "joaquin",
-        password: "Golden3011curry",
-      },
-
-      {
-        username: "tiago",
-        password: "bateria2026",
-      },
-
-      {
-        username: "gonzalo",
-        password: "chacarera2026",
-      },
-
-    ];
-
-    for (const user of users) {
-
-      const hashedPassword =
-        await bcrypt.hash(
-          user.password,
-          10
-        );
-
-      const result =
-        await User.updateOne(
-          {
-            username:
-              user.username,
-          },
-          {
-            $set: {
-              password:
-                hashedPassword,
-            },
-          }
-        );
-
-      console.log(
-        `🔑 ${user.username} actualizado`,
-        result.modifiedCount
-      );
-
-    }
-
-    console.log(
-      "✅ Contraseñas actualizadas"
-    );
-
-  } catch (error) {
-
-    console.error(
-      "❌ Error actualizando contraseñas:",
-      error
-    );
-
-  }
-
-}; */
+   SEED USUARIOS DE ARRANQUE OPCIONAL
+----------------------------------------------------- */
 const seedUsers = async () => {
   try {
+    if (!process.env.BOOTSTRAP_USERS) {
+      return;
+    }
 
-    const users = [
+    let users;
 
-      {
-        username: "andrea",
-        password: "bautiguille2026",
-        nombre: "Andrea",
-        rol: "owner",
-      },
+    try {
+      users = JSON.parse(process.env.BOOTSTRAP_USERS);
+    } catch {
+      throw new Error("BOOTSTRAP_USERS debe contener JSON válido");
+    }
 
-      {
-        username: "joaquin",
-        password: "Golden3011curry",
-        nombre: "Joaquin",
-        rol: "admin",
-      },
-
-      {
-        username: "tiago",
-        password: "bateria2026",
-        nombre: "Tiago",
-        rol: "vendedor",
-      },
-
-      {
-        username: "gonzalo",
-        password: "chacarera2026",
-        nombre: "gonzalo",
-        rol: "owner",
-      },
-      {
-        username: "keila",
-        password: "keila2026",
-        nombre: "Keila",
-        rol: "vendedor",
-      },
-
-    ];
+    if (!Array.isArray(users) || users.length === 0) {
+      throw new Error("BOOTSTRAP_USERS debe ser una lista no vacía");
+    }
 
     for (const user of users) {
+      if (
+        !user.username ||
+        !user.password ||
+        !["owner", "admin", "vendedor"].includes(user.rol)
+      ) {
+        throw new Error("Configuración de usuario de arranque inválida");
+      }
 
       const exists = await User.findOne({
         username: user.username,
@@ -200,12 +113,6 @@ app.use(cors({
       callback(null, true);
 
     } else {
-
-      console.log(
-        "❌ CORS bloqueado para origen:",
-        origin
-      );
-
       callback(
         new Error("CORS bloqueado")
       );
@@ -277,12 +184,24 @@ console.log(
 
   try {
 
+    if (!process.env.JWT_SECRET) {
+      throw new Error(
+        "JWT_SECRET no está definida"
+      );
+    }
+
     if (!MONGO_URI) {
 
       throw new Error(
         "MONGO_URI no está definida"
       );
 
+    }
+
+    if (!process.env.MP_WEBHOOK_SECRET) {
+      console.warn(
+        "MP_WEBHOOK_SECRET no está definida; el webhook Mercado Pago quedará bloqueado"
+      );
     }
 
     await mongoose.connect(
@@ -310,6 +229,25 @@ console.log(
 
     // ✅ RUTAS
     app.use("/api", mongoRoutes);
+
+    app.use((error, _req, res, next) => {
+      if (!error) {
+        return next();
+      }
+
+      if (
+        error instanceof multer.MulterError ||
+        error.message?.startsWith("Solo se permiten")
+      ) {
+        return res.status(400).json({
+          error: error.message,
+        });
+      }
+
+      return res.status(500).json({
+        error: "Error interno del servidor",
+      });
+    });
 
     // ✅ SERVER
     app.listen(PORT, () => {
