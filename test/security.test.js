@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 
 import { allowRoles } from "../middlewares/roleMiddleware.js";
+import User from "../Models/User.js";
 
 test("allowRoles rejects users without authentication", () => {
   const res = {
@@ -48,7 +49,7 @@ test("authMiddleware validates a signed JWT", async () => {
   const { authMiddleware } =
     await import("../middlewares/authMiddleware.js");
   const token = jwt.sign(
-    { id: "test", rol: "admin", username: "test" },
+    { id: "507f1f77bcf86cd799439011", rol: "admin", username: "test" },
     process.env.JWT_SECRET
   );
 
@@ -70,10 +71,26 @@ test("authMiddleware validates a signed JWT", async () => {
   };
   let nextCalled = false;
 
-  authMiddleware(req, res, () => {
-    nextCalled = true;
+  const originalFindById = User.findById;
+
+  User.findById = () => ({
+    select: async () => ({
+      _id: "507f1f77bcf86cd799439011",
+      username: "test",
+      nombre: "Test",
+      rol: "admin",
+      activo: true,
+    }),
   });
 
-  assert.equal(nextCalled, true);
-  assert.equal(req.user.rol, "admin");
+  try {
+    await authMiddleware(req, res, () => {
+      nextCalled = true;
+    });
+
+    assert.equal(nextCalled, true);
+    assert.equal(req.user.rol, "admin");
+  } finally {
+    User.findById = originalFindById;
+  }
 });
