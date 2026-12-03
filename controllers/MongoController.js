@@ -2158,7 +2158,7 @@ export const createOrder = async (req, res) => {
         "Débito",
         "Crédito",
         "Transferencia",
-        "Mercado Pago",
+        "QR Openpay",
       ]);
 
     if (
